@@ -80,7 +80,9 @@ def api_weather_logs(limit: int = Query(50, ge=1, le=1000)):
 @app.post("/api/weather/logs", response_model=WeatherLog, status_code=201)
 def api_create_weather_log():
     """현재 날씨를 새로 받아 DB에 적재하고, 저장된 행을 반환한다."""
-    _, record = collect(force=True)
+    weather, record = collect(force=True)
+    if weather.stale:  # 이전 데이터는 새로 적재하지 않으므로 성공으로 응답하지 않는다.
+        raise HTTPException(503, f"{weather.stale_reason}. 새 데이터를 적재하지 못했습니다.")
     if record is None:
         raise HTTPException(502, "기상청 데이터를 DB에 적재하지 못했습니다. /api/logs를 확인하세요.")
     return record
@@ -100,11 +102,14 @@ def api_report():
         "",
         f"- 생성 시각: {datetime.now(KST):%Y-%m-%d %H:%M} (KST)",
         f"- 지역: {w.location}",
-        f"- 관측 시각: {w.observed_at} ({w.source})",
+        f"- 관측 시각: {w.observed_at or '알 수 없음'} ({w.source})",
+        f"- 저장 시각: {w.saved_at}",
         f"- 기온: {w.temperature}°C / {w.condition}",
         f"- 습도: {w.humidity if w.humidity is not None else '-'}%",
         f"- 풍속: {w.wind_speed if w.wind_speed is not None else '-'} m/s",
     ]
+    if w.stale:
+        lines.insert(2, f"> 주의: 이전 데이터입니다. 최신 조회 실패 ({w.stale_reason})\n")
     if temps:
         lines.append(
             f"- 최근 24시간({w.source}): 최저 {min(temps)}°C, 최고 {max(temps)}°C, "

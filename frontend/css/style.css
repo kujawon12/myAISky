@@ -29,6 +29,11 @@
     background: #e3ecfa; color: #1f478c; font-size: 12px; font-weight: 600;
   }
   .source[hidden] { display: none; }
+  .stale {
+    margin-bottom: 8px; padding: 8px 12px; border-radius: 10px;
+    background: #fdf0d5; color: #7a4b00; font-size: 14px; font-weight: 600;
+  }
+  .stale[hidden] { display: none; }
   #chart { width: 100%; height: auto; display: block; margin-top: 10px; }
   #chart text { font-size: 12px; fill: #6b6f7d; }
   details { margin-top: 8px; font-size: 13px; }

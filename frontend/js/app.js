@@ -62,7 +62,14 @@ function render(w) {
   $("cond").textContent = w.condition;
   $("hum").textContent = w.humidity === null ? "-" : w.humidity + "%";
   $("wind").textContent = w.wind_speed === null ? "-" : w.wind_speed + " m/s";
-  $("meta").textContent = w.location + " · " + w.observed_at + " 기준 · 출처 " + w.source;
+  const saved = w.saved_at ? w.saved_at.slice(0, 16).replace("T", " ") : "-";
+  $("meta").textContent = w.location + " · " +
+    (w.observed_at ? w.observed_at + " 관측" : "관측 시각 알 수 없음") +
+    " · " + saved + " 저장 · 출처 " + w.source;
+  $("stale").hidden = !w.stale;
+  $("stale").textContent = w.stale
+    ? "이전 데이터입니다. 최신 값을 가져오지 못했습니다. (" + w.stale_reason + ")"
+    : "";
   const t = w.trend.map(p => p.temperature);
   $("summary").textContent = t.length
     ? "최근 24시간 최저 " + Math.min(...t) + "°C / 최고 " + Math.max(...t) + "°C"
@@ -86,11 +93,18 @@ async function loadWeather(url = "/api/weather", method = "GET") {
   try {
     const res = await fetch(url, { method });
     if (!res.ok) throw new Error();
-    render(await res.json());
-    $("status").textContent = "업데이트 " + new Date().toLocaleTimeString("ko-KR");
+    const w = await res.json();
+    render(w);
+    $("status").textContent = w.stale
+      ? "동기화 실패 · 이전 데이터 표시 중"
+      : "업데이트 " + new Date().toLocaleTimeString("ko-KR");
   } catch {
     $("status").textContent = "날씨 데이터를 가져오지 못했습니다.";
-    $("meta").textContent = "데이터 없음";
+    // 화면에 값이 남아 있으면 이전 데이터임을 알린다.
+    const shown = $("temp").textContent !== "--";
+    $("stale").hidden = !shown;
+    $("stale").textContent = shown ? "이전 데이터입니다. 서버에서 새 값을 받지 못했습니다." : "";
+    if (!shown) $("meta").textContent = "데이터 없음";
   }
   await loadLogs();
 }

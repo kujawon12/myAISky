@@ -2,6 +2,7 @@
 
 환경변수 KMA_SERVICE_KEY로 초단기실황(getUltraSrtNcst)을 조회해 DB에 적재한다.
 온도 트렌드(최근 24시간)도 같은 API를 시간대별로 조회해 만든다.
+조회에 실패하면 마지막 성공 데이터(메모리, 없으면 DB 최신 행)를 stale=True로 돌려준다.
 """
 import os
 import threading
@@ -43,13 +44,19 @@ class Weather(BaseModel):
     condition: str
     humidity: Optional[float] = None
     wind_speed: Optional[float] = None  # m/s
-    observed_at: str
+    observed_at: Optional[str] = None  # DB 폴백은 관측 시각을 알 수 없다.
     source: str
     trend: list[TrendPoint] = []
+    saved_at: Optional[str] = None  # 데이터를 수신(저장)한 시각
+    stale: bool = False  # True면 새 조회에 실패해 보여주는 이전 데이터
+    stale_reason: Optional[str] = None
 
 
 CACHE_TTL = 300  # 초
+RETRY_INTERVAL = 60  # 초. 실패 후 이 시간 동안은 자동 요청으로 기상청을 다시 호출하지 않는다.
+DB_SOURCE = "weather_logs.db 저장 기록"  # DB에는 원 출처 열이 없다.
 _cache: dict = {"data": None, "record": None, "at": 0.0}
+_failure: dict = {"reason": None, "at": 0.0}
 _lock = threading.Lock()
 _history: dict = {}  # 지난 시각의 기온은 바뀌지 않으므로 한 번만 조회한다.
 
@@ -93,6 +100,23 @@ def _error_reason(e: Exception) -> str:
         return str(e)
     status = getattr(getattr(e, "response", None), "status_code", None)
     return f"{type(e).__name__} {status or ''}".strip()
+
+
+def _user_reason(e: Exception) -> str:
+    """화면과 응답에 보여줄 실패 원인. 인증키가 담길 수 있는 예외 원문은 쓰지 않는다."""
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if status in (401, 403):
+        return f"기상청 HTTP {status}: 인증키 또는 활용신청 확인 필요"
+    if status == 429:
+        return "기상청 HTTP 429: 요청 제한 초과"
+    if status:
+        return f"기상청 HTTP {status} 오류"
+    if isinstance(e, requests.Timeout):
+        return "기상청 응답 시간 초과"
+    # JSONDecodeError는 RequestException이기도 하므로 파싱 오류를 먼저 거른다.
+    if isinstance(e, (ValueError, KeyError, TypeError, IndexError)):
+        return f"기상청 응답 오류 ({_error_reason(e)})"
+    return f"기상청 연결 실패 ({type(e).__name__})"
 
 
 def fetch_kma_ncst(service_key: str, base: datetime) -> dict:
@@ -152,32 +176,68 @@ def fetch_kma(service_key: str) -> dict:
     }
 
 
+def _fallback(reason: str) -> Weather:
+    """마지막 성공 데이터를 stale 표시해 반환한다. 보여줄 데이터가 없으면 503.
+
+    폴백 값은 DB에 다시 적재하지 않는다.
+    """
+    if _cache["data"]:
+        return _cache["data"].model_copy(update={"stale": True, "stale_reason": reason})
+    try:
+        rows = database.fetch_logs(1)
+        if rows:
+            return Weather(
+                location=LOCATION["name"], source=DB_SOURCE,
+                temperature=rows[0]["temperature"], condition=rows[0]["condition"],
+                saved_at=rows[0]["timestamp"], stale=True, stale_reason=reason,
+            )
+    except Exception as e:
+        log("DatabaseAgent", f"DB 폴백 조회 실패 ({type(e).__name__})", "ERROR")
+    raise HTTPException(503, f"{reason}. 보여줄 이전 데이터가 없습니다.")
+
+
+def _fail(reason: str) -> tuple[Weather, None]:
+    """실패 시각을 기록하고 이전 데이터를 반환한다."""
+    _failure.update(reason=reason, at=time.time())
+    weather = _fallback(reason)
+    log("KMAAgent", f"이전 데이터로 응답 (저장 시각 {weather.saved_at})", "WARN")
+    return weather, None
+
+
 def collect(force: bool = False) -> tuple[Weather, Optional[dict]]:
     """현재 날씨와 DB에 적재된 행을 반환한다.
 
     기상청에서 새로 수신할 때만 DB에 적재하며(캐시 응답은 제외), 적재에 실패하면 행은 None이다.
-    기상청 조회에 실패하면 503.
+    기상청 조회에 실패하면 이전 데이터(stale=True)와 None을, 이전 데이터도 없으면 503.
+    force=True(수동 동기화)는 캐시와 재시도 간격을 무시하고 바로 조회한다.
     """
     with _lock:
-        if not force and _cache["data"] and time.time() - _cache["at"] < CACHE_TTL:
-            return _cache["data"], _cache["record"]
+        if not force:
+            if _cache["data"] and time.time() - _cache["at"] < CACHE_TTL:
+                return _cache["data"], _cache["record"]
+            if _failure["reason"] and time.time() - _failure["at"] < RETRY_INTERVAL:
+                return _fallback(_failure["reason"]), None
 
         key = os.getenv("KMA_SERVICE_KEY")
         if not key:
             log("KMAAgent", f"{SOURCE}: KMA_SERVICE_KEY가 설정되지 않았습니다.", "ERROR")
-            raise HTTPException(503, "KMA_SERVICE_KEY가 설정되지 않았습니다.")
+            return _fail("KMA_SERVICE_KEY가 설정되지 않았습니다")
         try:
             data = fetch_kma(key)
+            weather = Weather(
+                location=LOCATION["name"], source=SOURCE,
+                saved_at=datetime.now(KST).isoformat(timespec="seconds"), **data,
+            )
         except Exception as e:
             log("KMAAgent", f"{SOURCE} 호출 실패 ({_error_reason(e)})", "ERROR")
-            raise HTTPException(503, "기상청 데이터를 가져올 수 없습니다.")
+            return _fail(_user_reason(e))
         log("KMAAgent", f"{SOURCE} 초단기실황 수신 완료")
-
-        weather = Weather(location=LOCATION["name"], source=SOURCE, **data)
+        _failure.update(reason=None, at=0.0)
 
         record = None
         try:
             record = database.insert_log(weather.temperature, weather.condition)
+            weather.saved_at = record["timestamp"]
             log("DatabaseAgent", f"DB 적재 완료 (id={record['id']})")
         except Exception as e:
             log("DatabaseAgent", f"DB 적재 실패 ({type(e).__name__})", "ERROR")
