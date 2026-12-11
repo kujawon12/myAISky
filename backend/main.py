@@ -1,0 +1,104 @@
+"""myAISky - AI Weather & Agent Monitoring Dashboard (FastAPI 진입점)
+
+실행(프로젝트 루트에서): uvicorn backend.main:app --reload
+"""
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import database
+from .agent_log import KST, LOGS, log
+from .weather import Weather, collect
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+
+
+class WeatherLog(BaseModel):
+    id: int
+    temperature: float
+    condition: str
+    timestamp: str
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    database.init_db()
+    log("System", "myAISky 서버 시작")
+    yield
+
+
+app = FastAPI(
+    title="myAISky",
+    description="AI Weather & Agent Monitoring Dashboard",
+    lifespan=lifespan,
+)
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    return FileResponse(FRONTEND_DIR / "index.html")
+
+
+@app.get("/api/weather", response_model=Weather)
+def api_weather():
+    return collect()[0]
+
+
+@app.post("/api/sync", response_model=Weather)
+def api_sync():
+    log("ManualControl", "수동 데이터 동기화 요청")
+    return collect(force=True)[0]
+
+
+@app.get("/api/weather/logs", response_model=list[WeatherLog])
+def api_weather_logs(limit: int = Query(50, ge=1, le=1000)):
+    """적재된 기상 기록 조회 (최신순)."""
+    return database.fetch_logs(limit)
+
+
+@app.post("/api/weather/logs", response_model=WeatherLog, status_code=201)
+def api_create_weather_log():
+    """현재 날씨를 새로 받아 DB에 적재하고, 저장된 행을 반환한다."""
+    _, record = collect(force=True)
+    if record is None:
+        raise HTTPException(500, "DB 적재에 실패했습니다.")
+    return record
+
+
+@app.get("/api/logs")
+def api_logs():
+    return list(LOGS)
+
+
+@app.get("/api/report", response_class=PlainTextResponse)
+def api_report():
+    w, _ = collect()
+    temps = [p.temperature for p in w.trend]
+    lines = [
+        "# myAISky 날씨 리포트",
+        "",
+        f"- 생성 시각: {datetime.now(KST):%Y-%m-%d %H:%M} (KST)",
+        f"- 지역: {w.location}",
+        f"- 관측 시각: {w.observed_at} ({w.source})",
+        f"- 기온: {w.temperature}°C / {w.condition}",
+        f"- 습도: {w.humidity if w.humidity is not None else '-'}%",
+        f"- 풍속: {w.wind_speed if w.wind_speed is not None else '-'} m/s",
+    ]
+    if temps:
+        lines.append(
+            f"- 최근 24시간(Open-Meteo): 최저 {min(temps)}°C, 최고 {max(temps)}°C, "
+            f"평균 {sum(temps) / len(temps):.1f}°C"
+        )
+    log("ReportAgent", "리포트 생성 완료")
+    filename = f"myAISky_report_{datetime.now(KST):%Y%m%d_%H%M}.md"
+    return PlainTextResponse(
+        "\n".join(lines) + "\n",
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

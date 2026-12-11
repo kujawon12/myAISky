@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>myAISky</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>myAISky</h1>
+      <p class="sub">AI Weather &amp; Agent Monitoring Dashboard</p>
+    </div>
+    <span class="badge">24/7 Sandbox Active</span>
+  </header>
+
+  <section class="stats">
+    <div class="card"><div class="muted">현재 기온</div><div class="value" id="temp">--</div></div>
+    <div class="card"><div class="muted">날씨 상태</div><div class="value" id="cond">--</div></div>
+    <div class="card"><div class="muted">습도</div><div class="value" id="hum">--</div></div>
+    <div class="card"><div class="muted">풍속</div><div class="value" id="wind">--</div></div>
+  </section>
+
+  <section class="main">
+    <div class="card">
+      <h2>실시간 기상 데이터 분석 · 온도 트렌드</h2>
+      <p class="muted" id="meta">불러오는 중…</p>
+      <p id="summary"></p>
+      <svg id="chart" viewBox="0 0 600 220" role="img" aria-label="최근 24시간 기온 추이 (°C)"></svg>
+      <details><summary>표로 보기</summary><div class="table-wrap"><table id="table"></table></div></details>
+    </div>
+    <div class="card logs">
+      <h2>AI 에이전트 실시간 로그</h2>
+      <ul id="logs"></ul>
+    </div>
+  </section>
+
+  <section class="card panel">
+    <h2>Manual Control Panel</h2>
+    <span class="muted" id="status" role="status"></span>
+    <button id="sync">데이터 동기화</button>
+    <button id="report" class="alt">리포트 생성</button>
+  </section>
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
