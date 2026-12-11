@@ -18,7 +18,7 @@
 
   <section class="stats">
     <div class="card"><div class="muted">현재 기온</div><div class="value" id="temp">--</div></div>
-    <div class="card"><div class="muted">날씨 상태</div><div class="value" id="cond">--</div></div>
+    <div class="card"><div class="muted">날씨 상태</div><div class="value"><span id="icon" aria-hidden="true"></span> <span id="cond">--</span></div></div>
     <div class="card"><div class="muted">습도</div><div class="value" id="hum">--</div></div>
     <div class="card"><div class="muted">풍속</div><div class="value" id="wind">--</div></div>
   </section>
@@ -26,6 +26,7 @@
   <section class="main">
     <div class="card">
       <h2>실시간 기상 데이터 분석 · 온도 트렌드</h2>
+      <span class="source" id="source" hidden></span>
       <p class="muted" id="meta">불러오는 중…</p>
       <p id="summary"></p>
       <svg id="chart" viewBox="0 0 600 220" role="img" aria-label="최근 24시간 기온 추이 (°C)"></svg>

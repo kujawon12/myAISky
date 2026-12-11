@@ -2,6 +2,7 @@
 
 실행(프로젝트 루트에서): uvicorn backend.main:app --reload
 """
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +16,21 @@ from . import database
 from .agent_log import KST, LOGS, log
 from .weather import Weather, collect
 
-FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = ROOT_DIR / "frontend"
+
+
+def load_env(path: Path = ROOT_DIR / ".env") -> None:
+    """.env 파일의 KEY=VALUE를 환경변수로 읽는다. 이미 설정된 환경변수가 우선한다."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.strip().partition("=")
+        if sep and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value.strip().strip("\"'"))
+
+
+load_env()  # 인증키(KMA_SERVICE_KEY)는 코드에 적지 않고 환경변수에서 읽는다.
 
 
 class WeatherLog(BaseModel):
@@ -67,7 +82,7 @@ def api_create_weather_log():
     """현재 날씨를 새로 받아 DB에 적재하고, 저장된 행을 반환한다."""
     _, record = collect(force=True)
     if record is None:
-        raise HTTPException(500, "DB 적재에 실패했습니다.")
+        raise HTTPException(502, "기상청 데이터를 DB에 적재하지 못했습니다. /api/logs를 확인하세요.")
     return record
 
 
@@ -92,7 +107,7 @@ def api_report():
     ]
     if temps:
         lines.append(
-            f"- 최근 24시간(Open-Meteo): 최저 {min(temps)}°C, 최고 {max(temps)}°C, "
+            f"- 최근 24시간({w.source}): 최저 {min(temps)}°C, 최고 {max(temps)}°C, "
             f"평균 {sum(temps) / len(temps):.1f}°C"
         )
     log("ReportAgent", "리포트 생성 완료")

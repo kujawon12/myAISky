@@ -24,6 +24,11 @@
   .value { font-size: 28px; font-weight: 700; margin-top: 6px; }
   .main { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
   h2 { font-size: 16px; margin-bottom: 10px; }
+  .source {
+    display: inline-block; margin-bottom: 6px; padding: 3px 10px; border-radius: 999px;
+    background: #e3ecfa; color: #1f478c; font-size: 12px; font-weight: 600;
+  }
+  .source[hidden] { display: none; }
   #chart { width: 100%; height: auto; display: block; margin-top: 10px; }
   #chart text { font-size: 12px; fill: #6b6f7d; }
   details { margin-top: 8px; font-size: 13px; }

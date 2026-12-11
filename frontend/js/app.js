@@ -48,12 +48,21 @@ function drawChart(points) {
   });
 }
 
+// 위에서부터 먼저 맞는 항목을 사용한다.
+const ICONS = [
+  ["뇌우", "⛈️"], ["눈", "❄️"], ["비", "🌧️"], ["빗방울", "🌦️"], ["소나기", "🌦️"],
+  ["안개", "🌫️"], ["흐림", "☁️"], ["구름", "⛅"], ["맑음", "☀️"], ["강수 없음", "🌤️"]
+];
+
 function render(w) {
+  $("icon").textContent = (ICONS.find(([word]) => w.condition.includes(word)) || ["", "🌡️"])[1];
+  $("source").hidden = false;
+  $("source").textContent = w.source;
   $("temp").textContent = w.temperature + "°C";
   $("cond").textContent = w.condition;
   $("hum").textContent = w.humidity === null ? "-" : w.humidity + "%";
   $("wind").textContent = w.wind_speed === null ? "-" : w.wind_speed + " m/s";
-  $("meta").textContent = w.location + " · " + w.observed_at + " 기준 · 현재값 " + w.source + " · 트렌드 Open-Meteo";
+  $("meta").textContent = w.location + " · " + w.observed_at + " 기준 · 출처 " + w.source;
   const t = w.trend.map(p => p.temperature);
   $("summary").textContent = t.length
     ? "최근 24시간 최저 " + Math.min(...t) + "°C / 최고 " + Math.max(...t) + "°C"
